@@ -48,7 +48,15 @@ namespace ImagePerfect.Helpers
                 parameters.Add(imageFolderPathParameter, image.ImageFolderPath);
                 sb.Append($"WHEN ImageId = {image.ImageId} THEN @{imageFolderPathParameter} ");
             }
-            sb.Append("ELSE ImageFolderPath END, FolderId = CASE ");
+            sb.Append("ELSE ImageFolderPath END, FileName = CASE ");
+            for(int i = 0; i < imagesToMove.Count; i++)
+            {
+                ImageViewModel image = imagesToMove[i];
+                string fileNameParameter = $"fileName{i}";
+                parameters.Add(fileNameParameter, image.FileName);
+                sb.Append($"WHEN ImageId = {image.ImageId} THEN @{fileNameParameter} ");
+            }
+            sb.Append("ELSE FileName END, FolderId = CASE ");
             foreach (ImageViewModel image in imagesToMove)
             {
                 sb.Append($"WHEN ImageId = {image.ImageId} THEN {image.FolderId} ");
