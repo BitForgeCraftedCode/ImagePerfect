@@ -89,7 +89,7 @@ namespace ImagePerfect.ViewModels
                         else
                         {
                             //move image back
-                            bool imageRestored = TryMoveImageBackFromTrash(imageFileTrashPath, imageVm.ImagePath);
+                            bool imageRestored = TryMoveFileBack(imageFileTrashPath, imageVm.ImagePath);
                             await MessageBoxHelper.ShowAsync(
                                 "Move Image To Trash",
                                 imageRestored
@@ -113,7 +113,7 @@ namespace ImagePerfect.ViewModels
                     if (imageMoved && !databaseDeleteSucceeded)
                     {
                         //move image back
-                        bool imageRestored = TryMoveImageBackFromTrash(imageFileTrashPath, imageVm.ImagePath);
+                        bool imageRestored = TryMoveFileBack(imageFileTrashPath, imageVm.ImagePath);
                         if (!imageRestored)
                         {
                             await MessageBoxHelper.ShowAsync(
@@ -135,16 +135,16 @@ namespace ImagePerfect.ViewModels
             }
         }
 
-        private static bool TryMoveImageBackFromTrash(string imageFileTrashPath, string imageFileOriginalPath)
+        private static bool TryMoveFileBack(string movedFilePath, string originalFilePath)
         {
             try
             {
-                File.Move(imageFileTrashPath, imageFileOriginalPath);
+                File.Move(movedFilePath, originalFilePath);
                 return true;
             }
             catch (Exception ex)
             {
-                Log.Error(ex, "Failed to move image back from trash afeter move to trash failed. {imagePath}", imageFileOriginalPath);
+                Log.Error(ex, "Failed to restore moved image. MovedPath={MovedPath}, OriginalPath={OriginalPath}", movedFilePath, originalFilePath);
                 return false;
             }
         }
@@ -264,7 +264,7 @@ namespace ImagePerfect.ViewModels
             List<string> failedRestores = new List<string>();
             foreach ((string originalPath, string trashPath) in movedImages)
             {
-                if (!TryMoveImageBackFromTrash(trashPath, originalPath))
+                if (!TryMoveFileBack(trashPath, originalPath))
                     failedRestores.Add(trashPath);
             }
             return failedRestores;
@@ -353,49 +353,114 @@ namespace ImagePerfect.ViewModels
             );
             if (boxResult)
             {
-                _mainWindowViewModel.ShowLoading = true;
-                //modify ImagePath, ImageFolderPath and FolderId for each image in imagesToMove 
-                List<ImageViewModel> imagesToMoveModifiedPaths = PathHelper.ModifyImagePathsForMoveImagesToNewFolder(imagesToMove, imagesNewFolder);
-
-                //get image move sql
-                (string Sql, Dapper.DynamicParameters Parameters) imageMoveSql = SqlStringBuilder.BuildSqlForMoveImagesToNewFolder(imagesToMoveModifiedPaths);
-                //move images in db
-                bool success = await imageMethods.MoveSelectedImageToNewFolder(imageMoveSql);
-                //move images on disk
-                if (success)
+                List<(string OriginalPath, string NewPath)> movedImages = new List<(string OriginalPath, string NewPath)>();
+                bool databaseMoveSucceeded = false;
+                try
                 {
-                    for (int i = 0; i < imagesToMoveModifiedPaths.Count; i++)
+                    _mainWindowViewModel.ShowLoading = true;
+
+                    // Determine all new paths before moving any files.
+                    List<ImageViewModel> imagesToMoveModifiedPaths = PathHelper.ModifyImagePathsForMoveImagesToNewFolder(imagesToMove, imagesNewFolder);
+
+                    // Validate every source before beginning the move.
+                    foreach (ImageViewModel image in imagesToMove)
                     {
-                        File.Move(imagesToMove[i].ImagePath, imagesToMoveModifiedPaths[i].ImagePath);
+                        if (!File.Exists(image.ImagePath))
+                        {
+                            await MessageBoxHelper.ShowAsync("Move Images", $"The image file does not exist: {image.ImagePath}");
+                            return;
+                        }
                     }
-                    //after adding new images to a folder make sure the user is alerted to rescann them for metadata 
-                    imagesNewFolder.FolderContentMetaDataScanned = false;
-                    await folderMethods.UpdateFolder(imagesNewFolder);
-                    //if new folder did not have images before it does now so set to true
-                    if (imagesNewFolder.HasFiles == false)
+
+                    // Move files first and record each completed move for rollback.
+                    for (int i = 0; i < imagesToMove.Count; i++)
                     {
-                        imagesNewFolder.HasFiles = true;
-                        imagesNewFolder.AreImagesImported = true;
+                        string originalPath = imagesToMove[i].ImagePath;
+                        string newPath = imagesToMoveModifiedPaths[i].ImagePath;
+                        File.Move(originalPath, newPath);
+                        movedImages.Add((originalPath, newPath));
+                    }
+
+                    (string Sql, Dapper.DynamicParameters Parameters) imageMoveSql = SqlStringBuilder.BuildSqlForMoveImagesToNewFolder(imagesToMoveModifiedPaths);
+                    databaseMoveSucceeded = await imageMethods.MoveSelectedImageToNewFolder(imageMoveSql);
+                    if (!databaseMoveSucceeded)
+                    {
+                        List<string> failedRestores = RestoreMovedImages(movedImages);
+                        string message = failedRestores.Count == 0
+                            ? "Could not update the image records. The files were moved back to their original folder."
+                            : $"Could not update the image records or restore all files. These files may still be in the destination folder:\n{string.Join("\n", failedRestores)}";
+                        await MessageBoxHelper.ShowAsync("Move Images", message);
+                        return;
+                    }
+
+                    try
+                    {
+                        //after adding new images to a folder make sure the user is alerted to rescann them for metadata 
+                        imagesNewFolder.FolderContentMetaDataScanned = false;
                         await folderMethods.UpdateFolder(imagesNewFolder);
+                        //if new folder did not have images before it does now so set to true
+                        if (imagesNewFolder.HasFiles == false)
+                        {
+                            imagesNewFolder.HasFiles = true;
+                            imagesNewFolder.AreImagesImported = true;
+                            await folderMethods.UpdateFolder(imagesNewFolder);
+                        }
+                        //update imagesCurrentFolder HasFiles, AreImagesImported, and FolderContentMetaDataScanned
+                        //set all back to false if moved all images to new folder
+                        IEnumerable<string> folderFiles = Directory.EnumerateFiles(imagesCurrentFolder.FolderPath).Where(s => s.ToLower().EndsWith(".jpeg") || s.ToLower().EndsWith(".jpg") || s.ToLower().EndsWith(".png") || s.ToLower().EndsWith(".gif") || s.ToLower().EndsWith(".webp") || s.ToLower().EndsWith(".tif"));
+                        if (!folderFiles.Any())
+                        {
+                            imagesCurrentFolder.HasFiles = false;
+                            imagesCurrentFolder.AreImagesImported = false;
+                            imagesCurrentFolder.FolderContentMetaDataScanned = false;
+                            await folderMethods.UpdateFolder(imagesCurrentFolder);
+                        }
+                        //reset SelectedImageNewDirectory
+                        _mainWindowViewModel.SelectedImagesNewDirectory = string.Empty;
+                        //refresh UI
+                        await _mainWindowViewModel.DirectoryNavigationVm.LoadCurrentDirectory();
                     }
-                    //update imagesCurrentFolder HasFiles, AreImagesImported, and FolderContentMetaDataScanned
-                    //set all back to false if moved all images to new folder
-                    IEnumerable<string> folderFiles = Directory.EnumerateFiles(imagesCurrentFolder.FolderPath).Where(s => s.ToLower().EndsWith(".jpeg") || s.ToLower().EndsWith(".jpg") || s.ToLower().EndsWith(".png") || s.ToLower().EndsWith(".gif") || s.ToLower().EndsWith(".webp") || s.ToLower().EndsWith(".tif"));
-                    if (!folderFiles.Any())
+                    catch (Exception ex)
                     {
-                        imagesCurrentFolder.HasFiles = false;
-                        imagesCurrentFolder.AreImagesImported = false;
-                        imagesCurrentFolder.FolderContentMetaDataScanned = false;
-                        await folderMethods.UpdateFolder(imagesCurrentFolder);
+                        Log.Error(ex, "Images were moved to a new folder but folder update or navigation refresh failed");
                     }
-                    //reset SelectedImageNewDirectory
-                    _mainWindowViewModel.SelectedImagesNewDirectory = string.Empty;
-                    //refresh UI
-                    await _mainWindowViewModel.DirectoryNavigationVm.LoadCurrentDirectory();
+                }
+                catch (Exception ex)
+                {
+                    Log.Error(ex, "Failed to move selected images to a new folder");
+                    if (!databaseMoveSucceeded && movedImages.Count > 0)
+                    {
+                        List<string> failedRestores = RestoreMovedImages(movedImages);
+                        if (failedRestores.Count > 0)
+                        {
+                            await MessageBoxHelper.ShowAsync(
+                                "Move Images",
+                                $"The operation failed and some files could not be restored. These files may still be in the destination folder:\n{string.Join("\n", failedRestores)}"
+                            );
+                            return;
+                        }
+                    }
+                    await MessageBoxHelper.ShowAsync(
+                        "Move Images",
+                        "Error moving the selected images. Check the logs for details."
+                    );
+                }
+                finally
+                {
                     _mainWindowViewModel.ShowLoading = false;
                 }
-                _mainWindowViewModel.ShowLoading = false;
             }
+        }
+
+        private static List<string> RestoreMovedImages(List<(string OriginalPath, string NewPath)> movedImages)
+        {
+            List<string> failedRestores = new List<string>();
+            foreach ((string originalPath, string newPath) in movedImages)
+            {
+                if (!TryMoveFileBack(newPath, originalPath))
+                    failedRestores.Add(newPath);
+            }
+            return failedRestores;
         }
 	}
 }
