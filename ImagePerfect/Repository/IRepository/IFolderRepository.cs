@@ -26,7 +26,7 @@ namespace ImagePerfect.Repository.IRepository
         Task<bool> UpdateFolderRating(int folderId, int rating);
         Task<bool> UpdateFolderDescription(int folderId, string? description);
         Task<bool> MoveFolder((string Sql, Dapper.DynamicParameters Parameters) folderMoveSql, List<(string Sql, Dapper.DynamicParameters Parameters)> imageMoveBatchesSql);
-        Task<bool> RenameFolder(int folderId, string oldPath, string newPath, string newFolderName);
+        Task<bool> RenameFolder(int folderId, string oldPath, string newPath, string newFolderName, string separator);
         Task<bool> UpdateFolderTags(Folder folder, string newTag);
         Task<bool> AddTagToAllFoldersInCurrentDirectory(List<string> folderInsertTagSqlBatches);
         Task<bool> DeleteFolderTag(FolderTag tag);

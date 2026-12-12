@@ -124,9 +124,9 @@ namespace ImagePerfect.Models
             return await _unitOfWork.Folder.MoveFolder(folderMoveSql, imageMoveBatchesSql);
         }
 
-        public async Task<bool> RenameFolder(int folderId, string oldPath, string newPath, string newFolderName)
+        public async Task<bool> RenameFolder(int folderId, string oldPath, string newPath, string newFolderName, string separator)
         {
-            return await _unitOfWork.Folder.RenameFolder(folderId, oldPath, newPath, newFolderName);
+            return await _unitOfWork.Folder.RenameFolder(folderId, oldPath, newPath, newFolderName, separator);
         }
 
         public async Task<bool> DeleteFolder(int id)

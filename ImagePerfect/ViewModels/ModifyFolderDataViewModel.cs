@@ -273,7 +273,8 @@ namespace ImagePerfect.ViewModels
                 Directory.Move(oldPath, newPath);
                 physicalFolderMoved = true;
                 //once physical folder is renamed. reneame data base paths 
-                bool success = await folderMethods.RenameFolder(folderVm.FolderId, oldPath, newPath, newFolderName);
+                string separator = Path.DirectorySeparatorChar.ToString();
+                bool success = await folderMethods.RenameFolder(folderVm.FolderId, oldPath, newPath, newFolderName, separator);
                 if (!success)
                 {
                     //if data base rename fails move back physical folder

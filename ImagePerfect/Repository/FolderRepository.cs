@@ -627,9 +627,8 @@ namespace ImagePerfect.Repository
             return rowsEffectedA > 0 && rowsEffectedB >= 0 ? true : false;
         }
 
-        public async Task<bool> RenameFolder(int folderId, string oldPath, string newPath, string newFolderName)
+        public async Task<bool> RenameFolder(int folderId, string oldPath, string newPath, string newFolderName, string separator)
         {
-            string oldPathLike = PathHelper.FormatPathForLikeOperator(oldPath);
             MySqlTransaction txn = await _connection.BeginTransactionAsync();
             try
             {
@@ -674,17 +673,17 @@ namespace ImagePerfect.Repository
                                 THEN CoverImagePath
                                 ELSE CONCAT(@newPath, SUBSTRING(CoverImagePath, CHAR_LENGTH(@oldPath) + 1))
                             END
-                    WHERE FolderPath = @oldPath OR FolderPath LIKE @oldPathLike";
+                    WHERE FolderPath = @oldPath OR LEFT(FolderPath, CHAR_LENGTH(@oldPath) + 1) = CONCAT(@oldPath, @separator)";
 
                 string updateImagesSql = @"
                     UPDATE images
                     SET 
                         ImageFolderPath = CONCAT(@newPath, SUBSTRING(ImageFolderPath, CHAR_LENGTH(@oldPath) + 1)),
                         ImagePath = CONCAT(@newPath, SUBSTRING(ImagePath, CHAR_LENGTH(@oldPath) + 1))
-                    WHERE ImageFolderPath = @oldPath OR ImageFolderPath LIKE @oldPathLike";
+                    WHERE ImageFolderPath = @oldPath OR LEFT(ImageFolderPath, CHAR_LENGTH(@oldPath) + 1) = CONCAT(@oldPath, @separator)";
 
-                int folderRowsEffected = await _connection.ExecuteAsync(updateFoldersSql, new { folderId, newFolderName, oldPath, newPath, oldPathLike }, transaction: txn);
-                int imageRowsEffected = await _connection.ExecuteAsync(updateImagesSql, new { oldPath, newPath, oldPathLike }, transaction: txn);
+                int folderRowsEffected = await _connection.ExecuteAsync(updateFoldersSql, new { folderId, newFolderName, oldPath, newPath, separator }, transaction: txn);
+                int imageRowsEffected = await _connection.ExecuteAsync(updateImagesSql, new { oldPath, newPath, separator }, transaction: txn);
 
                 await txn.CommitAsync();
                 return folderRowsEffected > 0 && imageRowsEffected >= 0;
