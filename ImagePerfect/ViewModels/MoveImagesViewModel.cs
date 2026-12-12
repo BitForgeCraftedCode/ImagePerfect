@@ -205,6 +205,8 @@ namespace ImagePerfect.ViewModels
                     if (!databaseDeleteSucceeded)
                     {
                         List<string> failedRestores = RestoreImagesFromTrash(movedImages);
+                        if (failedRestores.Count > 0)
+                            Log.Error("Could not restore all trashed images after database deletion failed. Files may remain at: {FailedRestorePaths}", string.Join("; ", failedRestores));
                         string message = failedRestores.Count == 0
                             ? "Could not move the selected images to trash. Please try again."
                             : $"Could not move the selected images to trash or restore all of them. These files may still be in trash:\n{string.Join("\n", failedRestores)}";
@@ -240,6 +242,7 @@ namespace ImagePerfect.ViewModels
                         List<string> failedRestores = RestoreImagesFromTrash(movedImages);
                         if (failedRestores.Count > 0)
                         {
+                            Log.Error("Could not restore all images after trash operation failed. Files may remain at: {FailedRestorePaths}", string.Join("; ", failedRestores));
                             await MessageBoxHelper.ShowAsync(
                                 "Move Images To Trash",
                                 $"The operation failed and some images could not be restored. These files may still be in trash:\n{string.Join("\n", failedRestores)}"
@@ -386,6 +389,8 @@ namespace ImagePerfect.ViewModels
                     if (!databaseMoveSucceeded)
                     {
                         List<string> failedRestores = RestoreMovedImages(movedImages);
+                        if (failedRestores.Count > 0)
+                            Log.Error("Could not restore all images after database move failed. Files may remain at: {FailedRestorePaths}", string.Join("; ", failedRestores));
                         string message = failedRestores.Count == 0
                             ? "Could not update the image records. The files were moved back to their original folder."
                             : $"Could not update the image records or restore all files. These files may still be in the destination folder:\n{string.Join("\n", failedRestores)}";
@@ -433,6 +438,7 @@ namespace ImagePerfect.ViewModels
                         List<string> failedRestores = RestoreMovedImages(movedImages);
                         if (failedRestores.Count > 0)
                         {
+                            Log.Error("Could not restore all images after move failed. Files may remain at: {FailedRestorePaths}", string.Join("; ", failedRestores));
                             await MessageBoxHelper.ShowAsync(
                                 "Move Images",
                                 $"The operation failed and some files could not be restored. These files may still be in the destination folder:\n{string.Join("\n", failedRestores)}"
